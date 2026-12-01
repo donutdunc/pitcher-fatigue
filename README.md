@@ -1,6 +1,3 @@
-# Pitcher Fatigue Model
+# Moved
 
-Interactive fatigue and recovery models for OOTP Perfect Team.
-
-- Pitchers: https://donutdunc.github.io/pitcher-fatigue/
-- Hitters: https://donutdunc.github.io/pitcher-fatigue/hitter/
+These tools now live at https://donutdunc.github.io/ootp-tools/ (source: https://github.com/donutdunc/ootp-tools). The pages here redirect.
