@@ -1,5 +1,6 @@
 # Pitcher Fatigue Model
 
-Interactive pitcher fatigue and recovery model for OOTP Perfect Team.
+Interactive fatigue and recovery models for OOTP Perfect Team.
 
-Live page: https://donutdunc.github.io/pitcher-fatigue/
+- Pitchers: https://donutdunc.github.io/pitcher-fatigue/
+- Hitters: https://donutdunc.github.io/pitcher-fatigue/hitter/

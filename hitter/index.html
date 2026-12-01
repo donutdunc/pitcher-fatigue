@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hitter Fatigue Model</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: one control strip, then two panels: what today's pitches cost today, and how rested he is on the days after. */
+:root{
+  --bg:#f3f5f6; --panel:#ffffff; --ink:#16212b; --muted:#5d6b78; --line:#d9dfe4; --soft:#eaeef1;
+  --accent:#0f6f7c; --accent-ink:#ffffff;
+  --ok:#1f8a5b; --warn:#b7791f; --bad:#c0392b;
+  --okbg:#1f8a5b1f; --warnbg:#b7791f26; --badbg:#c0392b26;
+  --display:'Space Grotesk','Inter',system-ui,sans-serif; --body:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#10161b; --panel:#182129; --ink:#e6edf2; --muted:#93a2af; --line:#2a3742; --soft:#202b34;
+  --accent:#4fc3d1; --accent-ink:#06262b;
+  --ok:#4ccf93; --warn:#e3b04b; --bad:#ef6f5e;
+  --okbg:#4ccf9326; --warnbg:#e3b04b2b; --badbg:#ef6f5e2e; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#10161b; --panel:#182129; --ink:#e6edf2; --muted:#93a2af; --line:#2a3742; --soft:#202b34;
+  --accent:#4fc3d1; --accent-ink:#06262b;
+  --ok:#4ccf93; --warn:#e3b04b; --bad:#ef6f5e;
+  --okbg:#4ccf9326; --warnbg:#e3b04b2b; --badbg:#ef6f5e2e; color-scheme:dark }
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5}
+.wrap{max-width:1120px;margin:0 auto;padding-block:14px 28px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:10px}
+h1.lab{font-family:var(--display);font-size:17px;font-weight:700;margin:0 0 2px}
+header h1{font-family:var(--display);font-size:28px;font-weight:700;margin:0;letter-spacing:-.3px}
+header p{margin:4px 0 0;color:var(--muted);max-width:70ch}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;min-width:0}
+h2{font-family:var(--display);font-size:17px;font-weight:600;margin:0 0 4px}
+.lede{color:var(--muted);font-size:13.5px;margin:0 0 12px;max-width:70ch}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 22px;align-items:end}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field label,.field .lab{display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:13.5px}
+.field output{font-variant-numeric:tabular-nums;font-weight:700;color:var(--accent)}
+.wide{grid-column:1/-1}
+.wide label{font-size:15px}.wide output{font-size:20px;font-family:var(--display)}
+input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+select,input[type=number]{font:inherit;font-size:16px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%;box-sizing:border-box}
+:is(button,select,input,summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;font-weight:600;padding:7px 8px;border:0;background:var(--soft);color:var(--muted);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.days{grid-column:span 2}
+@media (max-width:520px){.days{grid-column:1/-1}}
+.five{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;flex:1;min-width:0}
+.srow .lab{flex:none;width:98px;font-size:14px;white-space:nowrap}
+.five label{align-items:center;gap:3px}.five span{font-size:10.5px;line-height:1;color:var(--muted);white-space:nowrap}.srow .lab{line-height:1.2;align-self:flex-end;padding-bottom:3px}
+.five input{padding:5px 2px;text-align:center;-moz-appearance:textfield}.five input::-webkit-inner-spin-button{-webkit-appearance:none}
+.five label{white-space:nowrap;font-size:12px;color:var(--muted);font-weight:500;display:flex;flex-direction:column;gap:3px}
+details{font-size:13.5px} summary{cursor:pointer;color:var(--muted);font-weight:600}
+details .controls{margin-top:10px}
+.chk{display:flex;gap:8px;align-items:center;font-weight:500}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:10px;align-items:start}
+.verdict{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:0;white-space:nowrap}.verdict h2{margin:0}.verdict .big{font-size:26px}.verdict .big small{font-size:13px}
+.verdict .rest{font-family:var(--display);font-weight:700;font-size:20px;font-variant-numeric:tabular-nums}.verdict .rest small{font-family:var(--body);font-size:13px;font-weight:600;color:var(--muted);margin-left:4px}
+.pill{white-space:nowrap}
+table.res tr.off td{color:var(--line)}
+table.res th,table.res td{padding:5px 0 5px 5px;font-size:13px}@media (max-width:380px){table.res th,table.res td{font-size:12px}}table.res td:first-child,table.res th:first-child{padding-left:0}table.res td small{color:var(--muted);font-weight:500;font-size:10.5px;margin-left:4px}table.res{border-spacing:0}
+table.res th{font-size:10.5px}
+.srow{flex-direction:row;align-items:center;gap:12px}.srow>label{flex:none;width:98px;font-size:14px;white-space:nowrap}.srow>input{flex:1;min-width:0}.srow output{flex:none;width:36px;text-align:right;font-size:19px;font-family:var(--display)}
+.eraRow{flex-direction:row;align-items:center;gap:14px}.eraRow select{flex:1;min-width:0}.eraRow .chk{font-size:14px;white-space:nowrap;flex:none}
+.big{font-family:var(--display);font-size:36px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.big small{font-size:14px;font-weight:600;color:var(--muted);margin-left:5px}
+.pill{display:inline-block;font-size:12.5px;font-weight:700;padding:3px 10px;border-radius:999px}
+.pill.ok{background:var(--okbg);color:var(--ok)} .pill.warn{background:var(--warnbg);color:var(--warn)} .pill.bad{background:var(--badbg);color:var(--bad)}
+svg{display:block;width:100%;height:auto;overflow:visible}
+svg text{font-family:var(--body);fill:var(--muted);font-size:11px}
+.hint{font-size:12.5px;color:var(--muted);margin:8px 0 0;max-width:75ch}
+.tscroll{overflow-x:auto}
+table{border-collapse:separate;border-spacing:0 3px;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{padding:6px 8px;text-align:center;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:nowrap}
+th{font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);font-weight:700}
+td.c{font-weight:700;border-radius:5px} td.c small{display:block;font-weight:500;font-size:11px;color:var(--muted)}
+td.ok{background:var(--okbg)} td.warn{background:var(--warnbg)} td.bad{background:var(--badbg)}
+tr.you td:first-child{font-weight:700;color:var(--accent)}
+table.res td,table.res th{text-align:right} table.res td:first-child,table.res th:first-child{text-align:left}
+table.res tr.tot td{font-weight:800;font-size:14.5px;border-bottom:1px solid var(--line);padding-bottom:7px}table.res tr.tot td:first-child{color:var(--ink)}
+table.res tr.base td{color:var(--muted)} table.res tr.you td{font-weight:700}
+table.res td.hot{color:var(--bad);font-weight:700}
+.rechead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:18px 0 8px}
+.rechead h3{margin:0}.rechead span{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.rec{margin-top:14px;display:grid;grid-template-columns:auto repeat(5,minmax(0,1fr));gap:4px;align-items:stretch;font-variant-numeric:tabular-nums}
+.rec .dh{font-size:11.5px;font-weight:700;letter-spacing:.5px;color:var(--muted);text-align:center;align-self:center}.rec h3{margin:0}
+.rec .rl{font-weight:600;font-size:13.5px;display:flex;align-items:center;padding-right:8px;white-space:nowrap}
+.rec .cc{border-radius:6px;text-align:center;padding:9px 0;font-weight:700;font-size:16px;line-height:1.15;font-family:var(--display)}
+.rec .cc small{display:block;font-family:var(--body);font-weight:500;font-size:11.5px;color:var(--muted);margin-top:2px}
+.rec .ok{background:var(--okbg);color:var(--ok)}.rec .warn{background:var(--warnbg);color:var(--warn)}.rec .bad{background:var(--badbg);color:var(--bad)}
+h3{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+.fx{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px;margin-top:10px}
+.fx div{background:var(--soft);border-radius:8px;padding:8px 10px;min-width:0}
+.fx b{display:block;font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
+.fx span{font-weight:700;font-variant-numeric:tabular-nums}
+.fx i{font-style:normal;font-size:12px;color:var(--bad);font-weight:600;margin-left:4px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;margin-bottom:4px}
+.head .seg{min-width:210px}
+ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px}
+li{max-width:75ch}
+
+.pos{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.pos button{font:inherit;font-weight:600;font-size:13px;padding:8px 0;border:0;background:var(--soft);color:var(--muted);cursor:pointer}
+.pos button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.seven{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;flex:1;min-width:0}
+.seven label{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;line-height:1;color:var(--muted);white-space:nowrap}
+.seven button{font:inherit;font-weight:700;font-size:13px;width:100%;padding:6px 0;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--muted);cursor:pointer}
+.seven button[aria-pressed=true]{background:var(--okbg);border-color:var(--ok);color:var(--ok)}
+.rec.sev{grid-template-columns:auto repeat(7,minmax(0,1fr));gap:3px}
+.rec.sev .cc{font-size:13.5px;padding:9px 0}.rec.sev .rl{padding-right:6px}
+.srow .lab{width:52px!important;align-self:flex-end;padding-bottom:7px}
+[hidden]{display:none!important}
+.leg{display:flex;gap:14px;font-size:11.5px;color:var(--muted);margin:2px 0 0}
+.leg i{display:inline-block;width:18px;border-top:3px solid var(--accent);vertical-align:middle;margin-right:5px}
+.leg i.b{border-top:2px dashed var(--muted)}
+</style>
+</head><body style="margin:0">
+<div class="wrap">
+<section>
+  <div class="controls">
+    <div class="field wide"><h1 class="lab">Hitter Fatigue Model</h1><div class="pos" id="pos" role="group" aria-label="Position"></div></div>
+    <div class="field wide srow"><span class="lab">Last 7</span><div class="seven" id="hist"></div></div>
+    <div class="field wide srow"><span class="lab">Next 7</span><div class="seven" id="next"></div></div>
+    <div class="field wide"><div class="seg" role="group" aria-label="View"><button id="tabB" type="button" aria-pressed="true">Batting</button><button id="tabD" type="button" aria-pressed="false">Defense</button></div></div>
+    <div class="field wide srow" id="errRow" hidden><label for="err">Error rating</label><input id="err" type="range" min="20" max="125" step="1" value="60"><output id="errO" for="err"></output></div>
+  </div>
+</section>
+
+<div class="cols">
+<section>
+  <div class="verdict"><h2>Today</h2><div class="big" id="condNow">–<small>rested</small></div><div class="rest" id="wNow"></div></div>
+  <svg id="chart" viewBox="0 0 640 230" role="img" aria-label="Estimated wOBA by day"></svg>
+</section>
+
+<section>
+  <h2 id="resT">Results if he starts every day</h2>
+  <div class="tscroll"><table class="res">
+    <thead id="fxh"></thead>
+    <tbody id="fx"></tbody>
+  </table></div>
+</section>
+</div>
+</div>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+// Per-game load, from the game's post-game routine (Perfect Team): innings in the field x position weight x 1.1, plus 2 x min(5, PA) + PA for batting (DH: + PA again). 9 innings and 4.4 PA assumed.
+const POS=[['C',54],['1B',14],['2B',24],['3B',24],['SS',24],['LF',22],['CF',24],['RF',22],['DH',0]];
+const PA=4.4, BASE={K:.185,BB:.085,HR:.026,BA:.297};
+let pos=6, hist=[0,0,0,1,1,1,1], nxt=[1,1,1,0,1,1,1], tab='B';
+// Error roll (game code): error chance is proportional to N. Engine error rating = 2 x the card's. L = league position value, median of 111 tournament saves.
+const LV={C:159,'1B':149,'2B':203,'3B':167,SS:226,LF:221,CF:199,RF:166}, MUL={'3B':1.45,SS:1.4,'2B':1.2};
+function errN(c,card){const p=POS[pos][0]; if(p==='DH')return null; const E=2*card, of=p==='LF'||p==='CF'||p==='RF';
+  let n=of?(450-E)*(p==='CF'?1:1.15)+LV[p]:2*(375-E)+LV[p], add=0;
+  if(c<95)add+=(of?1:5)*(100-c); if(c<50)add+=(of?20:10)*(50-c); n+=add;
+  if(!of){n*=MUL[p]||1; if(p==='1B')n+=100;} return {n:Math.max(10,n),pts:add/(of?(p==='CF'?2:2.3):4)};} // oldest .. yesterday
+function play(s){const dh=POS[pos][0]==='DH', bp=POS[pos][1]+2*Math.min(5,PA)+PA+(dh?PA:0);
+  return {e:Math.min(1500,s.e+bp), c:Math.min(3000,s.c+bp+Math.min(50,bp/2)+(dh?bp:0))};}
+function rest(s){let e=s.e>1400?1400:s.e>100?s.e-100:0; if(e>600)e=(e+600)/2; return {e,c:0};}
+// Rested % at game start: the game's own rule (exact match to its code on 6,000 random cases)
+function cond(s){const T=210; let E=Math.trunc(s.e); if(s.c>100)E=Math.trunc((s.c-100)/2+s.e);
+  if(E>T)return Math.max(0,95-((E-T)>>1)); const h=T>>1; if(E>=h)return 95+Math.trunc((1-(E-h)/h)*5+.5); return 100;}
+function line(c){let f=1; if(c<90)f-=(90-c)/400+(100-c)/200; if(c<50)f-=(50-c)/200; f=Math.max(.2,f);
+  let rng=1; if(c<95){rng=(c+100)/200; if(c<50)rng-=(50-c)/200; rng=Math.max(.25,rng);}
+  return {f,rng,K:BASE.K*f,BB:BASE.BB*(1+f)/2,HR:BASE.HR*f,BA:BASE.BA*(1+f)/2};}
+function woba(l){const hbp=.009,bip=Math.max(0,1-l.BB-l.K-l.HR-hbp),H=bip*l.BA,d=.216*l.f,t=.024*l.f;
+  return .69*l.BB+.72*hbp+(.89*(1-d-t)+1.27*d+1.62*t)*H+2.10*l.HR;}
+const svgEl=(n,a,t)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',n);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e;};
+const V=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const f3=w=>w.toFixed(3).slice(1), cls=p=>p>=95?'ok':p>=75?'warn':'bad', N=7;
+function path(){let s={e:0,c:0}; for(const h of hist){ if(h)s=play(s); else s=rest(s); } // nightly reset only happens on a day not started
+  const out=[]; for(let k=0;k<N;k++){ if(!nxt[k]){out.push(null);s=rest(s);continue;} out.push(cond(s)); s=play(s);} return out;}
+function draw(){
+  const A=path(), D=tab==='D', card=+$('err').value, dh=POS[pos][0]==='DH';
+  $('errO').textContent=card; $('errRow').hidden=!D;
+  const e0=D&&!dh?errN(100,card).n:1, val=c=>c==null?null:D?(dh?0:errN(c,card).n/e0-1):woba(line(c));
+  const w0=val(100), wA=A.map(val), pct=x=>(x>0?'+':'')+Math.round(100*x)+'%', fmt=D?pct:f3, names=k=>k?'+'+k:'Today';
+  const st=wA.filter(w=>w!=null), avg=st.length?st.reduce((a,b)=>a+b,0)/st.length:null;
+  $('condNow').firstChild.nodeValue=A[0]==null?'Sits':A[0]+'%'; $('condNow').lastChild.textContent=A[0]==null?'today':'rested'; $('condNow').style.color=A[0]==null?V('--muted'):V('--'+cls(A[0]));
+  $('wNow').innerHTML=avg==null?'':D?(dh?`–<small>no fielding</small>`:`${pct(avg)}<small>full results</small>`):`${f3(avg)}<small>full results</small>`;
+  const gc=$('chart'); gc.replaceChildren(); const GC=Math.max(280,Math.round(gc.clientWidth||640)),GT=258; gc.setAttribute('viewBox','0 0 '+GC+' '+GT);
+  const X0=D?40:36,GW=GC-X0-22,Y0=196,GH=172,lo=D?0:.15,hi=D?Math.max(.5,Math.ceil(Math.max(0,...st)*2-1e-9)/2):.35,step=D?(hi>1.5?.5:.25):.05;
+  const sx=k=>X0+12+(GW-12)*k/(N-1),sy=w=>Y0-GH*(Math.min(hi,Math.max(lo,w))-lo)/(hi-lo);
+  for(let w=lo;w<=hi+1e-9;w+=step){gc.appendChild(svgEl('line',{x1:X0,x2:X0+GW+8,y1:sy(w),y2:sy(w),stroke:V('--line'),'stroke-width':1}));gc.appendChild(svgEl('text',{x:X0-6,y:sy(w)+4,'text-anchor':'end'},fmt(w)));}
+  for(let k=0;k<N;k++){gc.appendChild(svgEl('text',{x:sx(k),y:Y0+17,'text-anchor':'middle'},names(k)));
+    if(A[k]==null){gc.appendChild(svgEl('rect',{x:sx(k)-(GW-12)/(N-1)/2+2,y:Y0-GH,width:(GW-12)/(N-1)-4,height:GH,fill:V('--soft'),rx:4}));const t=svgEl('text',{x:sx(k),y:Y0-GH/2+4,'text-anchor':'middle'},'sits');t.style.fontWeight=600;gc.appendChild(t);}}
+  if(!D)gc.appendChild(svgEl('line',{x1:X0,x2:X0+GW+8,y1:sy(w0),y2:sy(w0),stroke:V('--muted'),'stroke-width':1.25,'stroke-dasharray':'5 4'}));
+  // solid between back-to-back starts, thin dashed across a day off
+  let prev=null; wA.forEach((w,k)=>{ if(w==null)return; if(prev!=null){const gap=k-prev>1;gc.appendChild(svgEl('line',Object.assign({x1:sx(prev),y1:sy(wA[prev]),x2:sx(k),y2:sy(w),stroke:V(gap?'--muted':'--accent'),'stroke-width':gap?1.5:3,'stroke-linecap':'round'},gap?{'stroke-dasharray':'4 5'}:{})));} prev=k; });
+  wA.forEach((w,k)=>{ if(w==null)return; gc.appendChild(svgEl('circle',{cx:sx(k),cy:sy(w),r:5.5,fill:V('--'+(A[k]>=95?'accent':cls(A[k]))),stroke:V('--panel'),'stroke-width':2.5}));
+    if(Math.abs(w-w0)>(D?.03:.004)&&!(k>0&&wA[k-1]!=null&&Math.abs(wA[k-1]-w)<1e-6)){const up=D?sy(w)>Y0-GH+22:sy(w)>Y0-22?true:false, t=svgEl('text',{x:sx(k),y:sy(w)+(D?(up?-10:18):(up?-10:18)),'text-anchor':'middle'},fmt(w));t.style.fill=V('--ink');t.style.fontWeight=700;t.style.fontSize='11.5px';t.style.paintOrder='stroke';t.style.stroke=V('--panel');t.style.strokeWidth='3px';gc.appendChild(t);} });
+  // rested % boxes sit in the chart itself, under the day labels, so they share its columns
+  const bw=(GW-12)/(N-1)-4, by=Y0+26, rl=svgEl('text',{x:X0-6,y:by+18,'text-anchor':'end'},'rest');rl.style.fontSize='10px';gc.appendChild(rl);
+  A.forEach((p,k)=>{gc.appendChild(svgEl('rect',{x:sx(k)-bw/2,y:by,width:bw,height:28,rx:5,fill:p==null?V('--soft'):V('--'+cls(p)+'bg')}));
+    const t=svgEl('text',{x:sx(k),y:by+19,'text-anchor':'middle'},p==null?'sits':p+'%');t.style.fill=p==null?V('--muted'):V('--'+cls(p));t.style.fontWeight=p==null?500:700;t.style.fontSize='13px';t.style.fontFamily=V('--display');gc.appendChild(t);});
+  const pc=x=>(100*x).toFixed(1),hot=(v,b,up)=>(up?v-b:b-v)>b*.03?'hot':'',b=line(100),mean=f=>{const x=A.filter(c=>c!=null).map(f);return x.reduce((a,b)=>a+b,0)/x.length;};
+  if(D){
+    $('resT').textContent='Defense over the next 7';
+    $('fxh').innerHTML='<tr><th>Day</th><th>Errors</th><th>Play modifier</th></tr>';
+    const cells=(inc,rng)=>`<td class="${inc>.03?'hot':''}">${dh?'–':pct(inc)}</td><td class="${hot(rng,1,0)}">${dh?'–':Math.round(100*rng)+'%'}</td>`;
+    const drow=(c,n,cd)=>cd==null?`<tr class="off"><td>${n}<small>sits</small></td><td>–</td><td>–</td></tr>`:`<tr class="${c}"><td>${n}</td>${cells(dh?0:errN(cd,card).n/e0-1,line(cd).rng)}</tr>`;
+    $('fx').innerHTML=(st.length?`<tr class="tot"><td>Full results</td>${cells(avg,mean(c=>line(c).rng))}</tr>`:'')+`<tr class="base"><td>Normal</td>${cells(0,1)}</tr>`+A.map((cd,k)=>drow('',names(k)+(cd==null?'':`<small>${cd}%</small>`),cd)).join('');
+  }else{
+    $('resT').textContent='Batting over the next 7';
+    $('fxh').innerHTML='<tr><th>Day</th><th>wOBA</th><th>K%</th><th>BB%</th><th>HR%</th><th>BABIP</th></tr>';
+    const row=(c,n,l,w)=>`<tr class="${c}"><td>${n}</td><td class="${hot(w,w0,0)}">${f3(w)}</td><td>${pc(l.K)}</td><td class="${hot(l.BB,b.BB,0)}">${pc(l.BB)}</td><td class="${hot(l.HR,b.HR,0)}">${pc(l.HR)}</td><td class="${hot(l.BA,b.BA,0)}">${f3(l.BA)}</td></tr>`;
+    const m=st.length?{K:mean(c=>line(c).K),BB:mean(c=>line(c).BB),HR:mean(c=>line(c).HR),BA:mean(c=>line(c).BA)}:null;
+    $('fx').innerHTML=(m?row('tot','Full results',m,avg):'')+row('base','Normal',b,w0)+A.map((cd,k)=>cd==null?`<tr class="off"><td>${names(k)}<small>sits</small></td>${'<td>–</td>'.repeat(5)}</tr>`:row('',names(k)+`<small>${cd}%</small>`,line(cd),wA[k])).join('');
+  }
+}
+POS.forEach(([n],i)=>{const b=document.createElement('button');b.type='button';b.textContent=n;b.onclick=()=>{pos=i;sync();};$('pos').appendChild(b);});
+const chips=(arr,box,tag)=>arr.forEach((_,i)=>{const l=document.createElement('label'),b=document.createElement('button');b.type='button';l.append(tag(i),b);b.onclick=()=>{arr[i]=arr[i]?0:1;sync();};$(box).appendChild(l);});
+chips(hist,'hist',i=>(7-i)+'d ago');chips(nxt,'next',i=>i?'+'+i:'Today');
+$('tabB').onclick=()=>{tab='B';sync();};$('tabD').onclick=()=>{tab='D';sync();};$('err').addEventListener('input',draw);
+function sync(){$('tabB').setAttribute('aria-pressed',tab==='B');$('tabD').setAttribute('aria-pressed',tab==='D');[...$('pos').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===pos));
+  for(const [box,arr] of [['hist',hist],['next',nxt]])[...$(box).querySelectorAll('button')].forEach((b,i)=>{b.setAttribute('aria-pressed',!!arr[i]);b.textContent=arr[i]?'✓':'✕';b.setAttribute('aria-label',arr[i]?'starts':'sits');});draw();}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
+new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(draw,120);});
+sync();
+})();
+</script>
+</body></html>
